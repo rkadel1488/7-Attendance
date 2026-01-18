@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DPS Biratnagar | Attendance Portal</title>
+    <link rel="icon" type="image/jpeg" href="https://dpsbiratnagar.edu.np/wp-content/uploads/2024/04/cropped-cropped-logo.jpg">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <style>
@@ -93,7 +94,7 @@
             </div>
             
             <!-- Selection Toolbar (Directory only) -->
-            <div id="bulk-toolbar" class="hidden flex items-center gap-3 bg-blue-50 px-5 py-2 rounded-2xl border border-blue-100">
+            <div id="bulk-toolbar" class="hidden flex items-center gap-3 bg-blue-50 px-5 py-2.5 rounded-2xl border border-blue-100">
                 <span class="text-xs font-black text-blue-800 uppercase tracking-widest mr-2" id="selection-count">0 Selected</span>
                 <div class="flex gap-2">
                     <button onclick="applyBulkStatus('present')" class="p-1.5 bg-green-600 text-white rounded-lg shadow-sm" title="Present"><i data-lucide="check" class="w-4 h-4"></i></button>
@@ -289,7 +290,6 @@
             if (!next) {
                 await deleteDoc(ref);
             } else {
-                // FIXED: referencing correct studentId variable
                 await setDoc(ref, { studentId: studentId, date: dateStr, status: next, lastUpdated: serverTimestamp() });
             }
         };
@@ -350,7 +350,6 @@
             const content = document.getElementById('view-content');
             const filtered = getFilteredStudents();
 
-            // Bulk Toolbar Visibility
             const toolbar = document.getElementById('bulk-toolbar');
             if (state.selectedIds.length > 0 && state.activeTab === 'manage') {
                 toolbar.classList.remove('hidden');
@@ -457,27 +456,75 @@
             let html = `<div class="max-w-[1400px] mx-auto"><div class="bg-white rounded-2xl md:rounded-[2.5rem] shadow-xl border border-slate-200 overflow-hidden">
                 <div class="p-5 md:p-8 border-b bg-slate-50 flex items-center justify-between"><h3 class="text-sm md:text-xl font-black text-blue-950 uppercase tracking-widest font-black">Attendance Audit Summary</h3></div>
                 <div class="p-2 md:p-4 overflow-x-auto"><table class="w-full border-collapse"><thead><tr class="text-left text-[11px] md:text-[13px] font-black uppercase tracking-widest text-slate-400 bg-slate-50/80">
-                <th class="p-4 md:p-6">Student Details</th><th class="p-4 text-center">Open Days</th><th class="p-4 text-center">Legacy Hist.</th><th class="p-4 text-center text-blue-900 bg-blue-50/50">Month (P+E)</th><th class="p-4 text-center bg-slate-100">Total Present</th><th class="p-4 md:p-6 text-right pr-6 md:pr-10 text-green-700">Audit %</th></tr></thead><tbody class="divide-y divide-slate-100">`;
+                <th class="p-4 md:p-6">Student Details</th><th class="p-4 text-center">School Open Days</th><th class="p-4 text-center">Legacy Hist.</th><th class="p-4 text-center text-blue-900 bg-blue-50/50">Month (P+E)</th><th class="p-4 text-center bg-slate-100">Total Present</th><th class="p-4 md:p-6 text-right pr-6 md:pr-10 text-green-700">Audit %</th></tr></thead><tbody class="divide-y divide-slate-100">`;
 
             students.forEach(s => {
-                const monthStr = `${state.viewDate.getFullYear()}-${String(state.viewDate.getMonth() + 1).padStart(2, '0')}`;
-                const thisMonth = Object.keys(state.attendance).filter(k => k.startsWith(`${s.id}_${monthStr}`) && (state.attendance[k] === 'present' || state.attendance[k] === 'exam')).length;
-                const grandTotalPresent = (s.baseAttendance || 0) + thisMonth;
-                const perc = (s.manualWorkingDays > 0 ? (grandTotalPresent / s.manualWorkingDays * 100).toFixed(1) : "0.0");
+                const monthStart = new Date(state.viewDate.getFullYear(), state.viewDate.getMonth(), 1);
+                const monthEnd = new Date(state.viewDate.getFullYear(), state.viewDate.getMonth() + 1, 0);
+                
+                // Effective Legacy History (Base + Past records in system)
+                const pastSystemPresents = Object.keys(state.attendance).filter(k => {
+                    const [studentId, date] = k.split('_');
+                    if (studentId !== s.id) return false;
+                    const recordDate = new Date(date);
+                    return recordDate < monthStart && (state.attendance[k] === 'present' || state.attendance[k] === 'exam');
+                }).length;
+                
+                const legacyHistory = (s.baseAttendance || 0) + pastSystemPresents;
+
+                // Open Days (Base + System days where school was marked open)
+                const systemOpenDays = Object.keys(state.attendance).filter(k => {
+                    const [studentId, date] = k.split('_');
+                    if (studentId !== s.id) return false;
+                    const recordDate = new Date(date);
+                    // Count only up to end of the currently viewed month
+                    return recordDate <= monthEnd && (state.attendance[k] === 'present' || state.attendance[k] === 'absent' || state.attendance[k] === 'exam');
+                }).length;
+                
+                const totalOpenDays = (s.manualWorkingDays || 0) + systemOpenDays;
+
+                const thisMonthPresents = Object.keys(state.attendance).filter(k => {
+                    const [studentId, date] = k.split('_');
+                    if (studentId !== s.id) return false;
+                    const recordDate = new Date(date);
+                    return recordDate >= monthStart && recordDate <= monthEnd && (state.attendance[k] === 'present' || state.attendance[k] === 'exam');
+                }).length;
+
+                const grandTotalPresent = legacyHistory + thisMonthPresents;
+                const perc = (totalOpenDays > 0 ? (grandTotalPresent / totalOpenDays * 100).toFixed(1) : "0.0");
 
                 html += `<tr class="hover:bg-slate-50 audit-row transition-colors">
                     <td class="p-4 md:p-6 flex flex-col justify-center leading-none min-w-[160px]">
                         <span class="font-bold text-slate-800 text-[15px] md:text-[20px]">${s.name}</span>
                         <span class="text-[10px] md:text-[12px] text-blue-600 font-black uppercase mt-1.5">${s.studentClass || 'N/A'}</span>
                     </td>
-                    <td class="p-1 text-center"><input type="number" value="${s.manualWorkingDays || 0}" onchange="updateField('${s.id}', 'manualWorkingDays', this.value)" class="w-16 md:w-22 bg-white border border-slate-200 rounded-xl p-2 md:p-3 text-center font-black text-slate-700 text-base shadow-sm focus:ring-4 focus:ring-blue-100 outline-none"></td>
-                    <td class="p-1 text-center"><input type="number" value="${s.baseAttendance || 0}" onchange="updateField('${s.id}', 'baseAttendance', this.value)" class="w-16 md:w-22 bg-slate-100 border-none rounded-xl p-2 md:p-3 text-center font-black text-slate-700 text-base shadow-inner focus:ring-4 focus:ring-blue-50 outline-none"></td>
-                    <td class="p-4 text-center text-lg md:text-3xl font-black text-blue-900 bg-blue-50/30">${thisMonth}</td>
+                    <td class="p-1 text-center">
+                        <div class="flex flex-col items-center">
+                            <span class="text-sm md:text-xl font-black text-slate-800">${totalOpenDays}</span>
+                            <span class="text-[8px] text-slate-400 font-bold uppercase mt-1">Total Days</span>
+                        </div>
+                    </td>
+                    <td class="p-1 text-center">
+                        <div class="flex flex-col items-center">
+                            <span class="text-sm md:text-lg font-black text-slate-600">${legacyHistory}</span>
+                            <span class="text-[8px] text-slate-400 font-bold uppercase mt-1">Prev. Total</span>
+                        </div>
+                    </td>
+                    <td class="p-4 text-center text-lg md:text-3xl font-black text-blue-900 bg-blue-50/30">${thisMonthPresents}</td>
                     <td class="p-4 text-center text-lg md:text-3xl font-black text-slate-800 bg-slate-50/50">${grandTotalPresent}</td>
                     <td class="p-4 md:p-6 text-right pr-6 md:pr-10 font-black text-green-700 text-xl md:text-4xl tabular-nums">${perc}%</td>
                 </tr>`;
             });
-            html += `</tbody></table></div></div></div>`;
+            html += `</tbody></table></div></div>
+            <div class="mt-8 bg-blue-50 p-6 rounded-3xl border-2 border-dashed border-blue-200">
+                <h4 class="text-blue-900 font-black uppercase tracking-widest text-sm mb-2 flex items-center gap-2"><i data-lucide="info" class="w-4 h-4"></i> System Log Logic</h4>
+                <p class="text-blue-800 text-xs font-medium leading-relaxed">
+                    1. <b>Legacy History</b> includes your manual baseline plus all digital records from months before the one you are viewing.<br>
+                    2. <b>School Open Days</b> automatically increase as you mark students Present, Absent, or Exam for a day.<br>
+                    3. To update your initial baseline (from before this system), go to the <b>Directory</b> or click fields in older reports.
+                </p>
+            </div>
+            </div>`;
             return html;
         }
 
